@@ -13,6 +13,7 @@ export const TRANSACTION_CATEGORIES: TransactionCategory[] = [
   { label: 'Health', emoji: '🏥', bg: '#FCE7F3', fg: '#DB2777' },
   { label: 'Entertainment', emoji: '🎬', bg: '#EDE9FE', fg: '#7C3AED' },
   { label: 'Grocery', emoji: '🛒', bg: '#D1FAE5', fg: '#059669' },
+  { label: 'Family', emoji: '👨‍👩‍👧‍👦', bg: '#E8F7F1', fg: '#0FB384' },
   { label: 'Other', emoji: '📦', bg: '#F1F5F9', fg: '#64748B' },
 ];
 

@@ -15,7 +15,10 @@ import {
   fetchBudgetPlan,
   saveBudgetPlan as saveBudgetPlanDb,
   computeCategoryBudgetsWithSpend,
+  fetchUserFamilySpendThisMonth,
+  syncFamilyCategoryBudget,
 } from '../lib/budgets';
+import { supabase } from '../lib/supabase';
 import type {
   Budget,
   BudgetPlan,
@@ -28,9 +31,11 @@ interface BudgetsContextType {
   budget: Budget | null;
   categoryBudgets: CategoryBudgetWithSpend[];
   monthlySpent: number;
+  familySpentThisMonth: number;
   isLoading: boolean;
   refreshBudgets: () => Promise<void>;
   saveBudgetPlan: (input: SaveBudgetInput) => Promise<{ error: any }>;
+  syncFamilyContribution: (amount: number) => Promise<void>;
   budgetModalVisible: boolean;
   openBudgetModal: () => void;
   closeBudgetModal: () => void;
@@ -57,14 +62,28 @@ export const BudgetsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     deleteTransaction,
   } = useTransactions();
   const [plan, setPlan] = useState<BudgetPlan | null>(null);
+  const [familySpentThisMonth, setFamilySpentThisMonth] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [budgetModalVisible, setBudgetModalVisible] = useState(false);
+
+  const loadFamilySpend = useCallback(async (userId: string) => {
+    try {
+      const spent = await fetchUserFamilySpendThisMonth(userId);
+      setFamilySpentThisMonth(spent);
+    } catch (e) {
+      console.error('Failed to load family spend:', e);
+    }
+  }, []);
 
   const loadBudgets = useCallback(async (userId: string) => {
     setIsLoading(true);
     try {
-      const loaded = await fetchBudgetPlan(userId);
+      const [loaded, spent] = await Promise.all([
+        fetchBudgetPlan(userId),
+        fetchUserFamilySpendThisMonth(userId),
+      ]);
       setPlan(loaded);
+      setFamilySpentThisMonth(spent);
     } catch (e) {
       console.error('Failed to load budget plan:', e);
     } finally {
@@ -75,6 +94,7 @@ export const BudgetsProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const refreshBudgets = useCallback(async () => {
     if (!user) {
       setPlan(null);
+      setFamilySpentThisMonth(0);
       setIsLoading(false);
       return;
     }
@@ -86,9 +106,33 @@ export const BudgetsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       loadBudgets(user.id);
     } else {
       setPlan(null);
+      setFamilySpentThisMonth(0);
       setIsLoading(false);
     }
   }, [user, loadBudgets]);
+
+  // Real-time listener: updates familySpentThisMonth instantly when family transactions are recorded/deleted
+  useEffect(() => {
+    if (!user) return;
+    const channel = supabase
+      .channel(`realtime:budget_family_spend:${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'family_transactions',
+        },
+        () => {
+          loadFamilySpend(user.id);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user, loadFamilySpend]);
 
   const saveBudgetPlan = useCallback(
     async (input: SaveBudgetInput): Promise<{ error: any }> => {
@@ -107,16 +151,29 @@ export const BudgetsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [user]
   );
 
+  const syncFamilyContribution = useCallback(
+    async (amount: number) => {
+      if (!user) return;
+      try {
+        await syncFamilyCategoryBudget(user.id, amount);
+        await loadBudgets(user.id);
+      } catch (err) {
+        console.error('Error syncing family contribution to budget:', err);
+      }
+    },
+    [user, loadBudgets]
+  );
+
   const budget = plan?.budget ?? null;
 
   // Live per-category usage: plan limits combined with this month's expenses.
-  // Recomputes automatically whenever transactions or the plan change.
+  // Recomputes automatically whenever transactions, family spend, or the plan change.
   const categoryBudgets = useMemo(
-    () => (plan ? computeCategoryBudgetsWithSpend(plan.categoryBudgets, transactions) : []),
-    [plan, transactions]
+    () => (plan ? computeCategoryBudgetsWithSpend(plan.categoryBudgets, transactions, new Date(), familySpentThisMonth) : []),
+    [plan, transactions, familySpentThisMonth]
   );
 
-  // Total spent this month across all expense transactions.
+  // Total spent this month across all expense transactions + family transactions.
   const monthlySpent = useMemo(() => {
     const now = new Date();
     const monthKey = now.getFullYear() * 100 + (now.getMonth() + 1);
@@ -126,8 +183,8 @@ export const BudgetsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const [y, m] = tx.date.split('-').map(Number);
       if (y * 100 + m === monthKey) total += tx.amount;
     }
-    return total;
-  }, [transactions]);
+    return total + familySpentThisMonth;
+  }, [transactions, familySpentThisMonth]);
 
   // ── Budget notifications ─────────────────────────────────────────────────
   // All alerts are derived from real data and fired at most once per key.
@@ -376,9 +433,11 @@ export const BudgetsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         budget,
         categoryBudgets,
         monthlySpent,
+        familySpentThisMonth,
         isLoading,
         refreshBudgets,
         saveBudgetPlan,
+        syncFamilyContribution,
         budgetModalVisible,
         openBudgetModal,
         closeBudgetModal,

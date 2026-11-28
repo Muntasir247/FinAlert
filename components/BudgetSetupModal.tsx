@@ -19,6 +19,8 @@ import { useAuth } from '../context/AuthContext';
 import { useBudgets } from '../context/BudgetsContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useFamily } from '../context/FamilyContext';
+import { syncUserFamilyContribution } from '../lib/budgets';
 import { TRANSACTION_CATEGORIES } from '../lib/transactionCategories';
 import { getSpendingAnalytics } from '../services/spendingAnalyticsService';
 import {
@@ -42,6 +44,7 @@ const DEFAULT_SPLITS: { label: string; pct: number }[] = [
   { label: 'Health', pct: 8 },
   { label: 'Shopping', pct: 8 },
   { label: 'Entertainment', pct: 6 },
+  { label: 'Family', pct: 0 },
   { label: 'Other', pct: 10 },
 ];
 
@@ -75,6 +78,10 @@ export default function BudgetSetupModal() {
   categoryBudgetsRef.current = categoryBudgets;
 
   const { user } = useAuth();
+  const { members, refreshFamily } = useFamily();
+  const myFamilyMember = members.find((m) => m.user_id === user?.id);
+  const isDependent = myFamilyMember?.role === 'Dependent';
+
   const [step, setStep] = useState<Step>(1);
   const [incomeText, setIncomeText] = useState('');
   const [savingsPct, setSavingsPct] = useState(SAVINGS_DEFAULT);
@@ -115,6 +122,9 @@ export default function BudgetSetupModal() {
       for (const item of rec.category_allocations) {
         nextAlloc[item.category] = String(item.allocated_amount);
       }
+      nextAlloc['Family'] = isDependent
+        ? '0'
+        : (allocations['Family'] || (myFamilyMember?.monthly_limit ? String(myFamilyMember.monthly_limit) : '0'));
       setAllocations(nextAlloc);
       setAllocationSource({
         income: rec.monthly_income,
@@ -165,7 +175,13 @@ export default function BudgetSetupModal() {
         const next: Record<string, string> = {};
         for (const { label } of DEFAULT_SPLITS) {
           const saved = existingCategories.find((cb) => cb.category === label);
-          next[label] = saved ? String(saved.limit) : '0';
+          if (label === 'Family' && isDependent) {
+            next[label] = '0';
+          } else if (label === 'Family' && !saved && myFamilyMember?.monthly_limit) {
+            next[label] = String(myFamilyMember.monthly_limit);
+          } else {
+            next[label] = saved ? String(saved.limit) : '0';
+          }
         }
         setAllocations(next);
         setAllocationSource({
@@ -175,7 +191,15 @@ export default function BudgetSetupModal() {
       } else {
         setIncomeText('');
         setSavingsPct(SAVINGS_DEFAULT);
-        setAllocations({});
+        const next: Record<string, string> = {};
+        if (isDependent) {
+          next['Family'] = '0';
+        } else if (myFamilyMember?.monthly_limit) {
+          next['Family'] = String(myFamilyMember.monthly_limit);
+        } else {
+          next['Family'] = '0';
+        }
+        setAllocations(next);
         setAllocationSource(null);
       }
 
@@ -282,13 +306,23 @@ export default function BudgetSetupModal() {
       categoryBudgets,
     });
 
-    setSubmitting(false);
-
     if (error) {
+      setSubmitting(false);
       setErrorMsg(error?.message || 'Failed to save budget plan. Please try again.');
       return;
     }
 
+    if (user && !isDependent) {
+      const familyAmount = Math.round((Number.parseFloat(allocations['Family']) || 0) * 100) / 100;
+      try {
+        await syncUserFamilyContribution(user.id, familyAmount);
+        await refreshFamily(true);
+      } catch (e) {
+        console.error('Failed to sync family contribution:', e);
+      }
+    }
+
+    setSubmitting(false);
     handleClose();
   };
 
@@ -631,7 +665,9 @@ export default function BudgetSetupModal() {
                   const cat =
                     TRANSACTION_CATEGORIES.find((c) => c.label === label) ??
                     TRANSACTION_CATEGORIES[TRANSACTION_CATEGORIES.length - 1];
-                  const allocated = Number.parseFloat(allocations[label]) || 0;
+                  const isFamily = label === 'Family';
+                  const isLocked = isFamily && isDependent;
+                  const allocated = isLocked ? 0 : (Number.parseFloat(allocations[label]) || 0);
                   const pct = spendingBudget > 0 ? (allocated / spendingBudget) * 100 : 0;
                   const barPct = Math.min(pct, 100);
                   const aiCat = aiRecommendation?.category_allocations?.find((c) => c.category === label);
@@ -665,19 +701,24 @@ export default function BudgetSetupModal() {
                             {aiCat.reasoning}
                           </Text>
                         ) : null}
+                        {isLocked && (
+                          <Text style={[styles.dependentNote, { color: colors.textSecondary }]}>
+                            {isBangla ? 'নির্ভরশীল সদস্যদের কোনো অবদান নেই' : 'Dependents have zero contribution'}
+                          </Text>
+                        )}
                       </View>
-                      <View style={[styles.catAmountWrap, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}>
-                        <Text style={[styles.catCurrency, { color: colors.text }]}>৳</Text>
+                      <View style={[styles.catAmountWrap, { backgroundColor: isLocked ? (isDark ? colors.surfaceSubtle : '#F1F5F9') : colors.inputBg, borderColor: colors.inputBorder }]}>
+                        <Text style={[styles.catCurrency, { color: isLocked ? colors.textMuted : colors.text }]}>৳</Text>
                         <TextInput
-                          style={[styles.catInput, { color: colors.text }]}
-                          value={allocations[label]}
+                          style={[styles.catInput, { color: isLocked ? colors.textMuted : colors.text }]}
+                          value={isLocked ? '0' : allocations[label]}
                           onChangeText={(text) =>
-                            setAllocations((prev) => ({ ...prev, [label]: text }))
+                            !isLocked && setAllocations((prev) => ({ ...prev, [label]: text }))
                           }
                           keyboardType="decimal-pad"
                           placeholder="0"
                           placeholderTextColor={colors.textMuted}
-                          editable={!submitting}
+                          editable={!submitting && !isLocked}
                           accessibilityLabel={`${label} allocated amount`}
                         />
                       </View>
@@ -1454,5 +1495,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     color: '#4B5563',
+  },
+  dependentNote: {
+    fontSize: 11,
+    marginTop: 4,
+    fontStyle: 'italic',
   },
 });

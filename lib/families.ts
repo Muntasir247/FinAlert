@@ -15,6 +15,7 @@ export interface FamilyMember {
   family_id: string;
   user_id: string;
   role: FamilyRole;
+  monthly_limit?: number;
   joined_at: string;
   full_name: string | null;
 }

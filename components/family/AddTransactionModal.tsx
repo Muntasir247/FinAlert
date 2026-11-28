@@ -30,10 +30,11 @@ export default function AddTransactionModal({ visible, finance, onClose }: AddTr
   const [saving, setSaving] = useState(false);
 
   const amount = Number.parseFloat(amountText) || 0;
+  const isDependent = finance.me?.role === 'Dependent';
   const selectedExpense = finance.expenses.find((e) => e.id === expenseId) ?? null;
   const remaining = selectedExpense ? Math.max(selectedExpense.total - finance.expensePaid(selectedExpense), 0) : 0;
   const overpaying = type !== 'unable' && selectedExpense !== null && amount > remaining + 0.01;
-  const canSubmit = expenseId !== null && amount > 0 && !overpaying && !saving;
+  const canSubmit = !isDependent && expenseId !== null && amount > 0 && !overpaying && !saving;
 
   const handleClose = () => {
     if (visible) {
@@ -48,7 +49,7 @@ export default function AddTransactionModal({ visible, finance, onClose }: AddTr
   };
 
   const handleSubmit = async () => {
-    if (!canSubmit || saving || !finance.me) return;
+    if (!canSubmit || saving || !finance.me || isDependent) return;
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -65,6 +66,8 @@ export default function AddTransactionModal({ visible, finance, onClose }: AddTr
       setErrorMsg(
         msg.includes('OVERPAY_EXCEEDS_EXPENSE')
           ? 'This payment exceeds the remaining amount for the expense.'
+          : msg.includes('DEPENDENT_CANNOT_TRANSACT')
+          ? 'Dependents cannot record transactions.'
           : 'Failed to record transaction. Please try again.'
       );
     } finally {

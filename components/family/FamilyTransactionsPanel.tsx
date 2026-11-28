@@ -39,6 +39,7 @@ export default function FamilyTransactionsPanel({ finance }: FamilyTransactionsP
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const groups = groupByDate(finance.transactions);
   const myMemberId = finance.me?.memberId;
+  const isDependent = finance.me?.role === 'Dependent';
 
   const handleDeleteTx = async () => {
     if (!confirmTx || busy) return;
@@ -57,15 +58,17 @@ export default function FamilyTransactionsPanel({ finance }: FamilyTransactionsP
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity
-        style={styles.addBtn}
-        onPress={() => setModalVisible(true)}
-        accessibilityRole="button"
-        accessibilityLabel="Add family transaction"
-      >
-        <Ionicons name="swap-horizontal" size={16} color="#FFFFFF" />
-        <Text style={styles.addBtnText}>{isBangla ? 'পারিবারিক লেনদেন যোগ করুন' : 'Family Transaction'}</Text>
-      </TouchableOpacity>
+      {!isDependent && (
+        <TouchableOpacity
+          style={styles.addBtn}
+          onPress={() => setModalVisible(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Add family transaction"
+        >
+          <Ionicons name="swap-horizontal" size={16} color="#FFFFFF" />
+          <Text style={styles.addBtnText}>{isBangla ? 'পারিবারিক লেনদেন যোগ করুন' : 'Family Transaction'}</Text>
+        </TouchableOpacity>
+      )}
 
       {finance.transactions.length === 0 ? (
         <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>

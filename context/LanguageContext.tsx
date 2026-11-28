@@ -323,6 +323,7 @@ const EN: Translations = {
     'Salary': 'Salary',
     'Investment': 'Investment',
     'Gifts & Donations': 'Gifts & Donations',
+    'Family': 'Family',
     'Others': 'Others',
   },
 };
@@ -492,6 +493,7 @@ const BN: Translations = {
     'Salary': 'বেতন',
     'Investment': 'বিনিয়োগ',
     'Gifts & Donations': 'উপহার ও অনুদান',
+    'Family': 'পরিবার',
     'Others': 'অন্যান্য',
   },
 };

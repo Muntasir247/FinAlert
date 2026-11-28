@@ -8,6 +8,7 @@ import { ROLE_BG, ROLE_TEXT_COLOR, formatMoney, initialsOf } from './familyConst
 import type { FamilyFinanceApi, MemberFinance } from './useFamilyFinance';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { useBudgets } from '../../context/BudgetsContext';
 
 interface FamilyMembersPanelProps {
   finance: FamilyFinanceApi;
@@ -16,6 +17,7 @@ interface FamilyMembersPanelProps {
 export default function FamilyMembersPanel({ finance }: FamilyMembersPanelProps) {
   const { colors, isDark } = useTheme();
   const { isBangla } = useLanguage();
+  const { syncFamilyContribution } = useBudgets();
   const [detailMember, setDetailMember] = useState<MemberFinance | null>(null);
   const [roleMember, setRoleMember] = useState<MemberFinance | null>(null);
   const [contribMember, setContribMember] = useState<MemberFinance | null>(null);
@@ -217,8 +219,12 @@ export default function FamilyMembersPanel({ finance }: FamilyMembersPanelProps)
         onSave={async (role, limit) => {
           if (!roleMember) return 'Something went wrong. Please try again.';
           const targetId = roleMember.memberId;
+          const isSelf = me?.memberId === roleMember.memberId;
           try {
             await finance.changeRole(targetId, role, limit);
+            if (isSelf) {
+              await syncFamilyContribution(role === 'Dependent' ? 0 : limit);
+            }
             setRoleMember(null);
             return null;
           } catch (error) {
@@ -245,6 +251,9 @@ export default function FamilyMembersPanel({ finance }: FamilyMembersPanelProps)
               await finance.updateOwnContribution(targetId, amount);
             } else {
               await finance.changeRole(targetId, contribMember.role, amount);
+            }
+            if (isSelf) {
+              await syncFamilyContribution(amount);
             }
             setContribMember(null);
             return null;

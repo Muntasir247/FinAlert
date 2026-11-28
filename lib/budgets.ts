@@ -52,7 +52,8 @@ export interface CategoryBudgetWithSpend {
 export function computeCategoryBudgetsWithSpend(
   categoryBudgets: CategoryBudget[],
   transactions: Transaction[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  familySpentThisMonth: number = 0
 ): CategoryBudgetWithSpend[] {
   const monthKey = now.getFullYear() * 100 + (now.getMonth() + 1);
 
@@ -65,7 +66,10 @@ export function computeCategoryBudgetsWithSpend(
   }
 
   return categoryBudgets.map((cb) => {
-    const spent = spentByCategory[cb.category] || 0;
+    let spent = spentByCategory[cb.category] || 0;
+    if (cb.category === 'Family') {
+      spent += familySpentThisMonth;
+    }
     const limit = cb.allocated_amount;
     const remaining = limit - spent;
     const percentage_used = limit > 0 ? (spent / limit) * 100 : 0;
@@ -201,4 +205,97 @@ export async function saveBudgetPlan(
     },
     categoryBudgets: (inserted ?? []) as CategoryBudget[],
   };
+}
+
+// Fetch the user's total payments (payments + extras) toward shared family
+// expenses for the current month.
+export async function fetchUserFamilySpendThisMonth(
+  userId: string,
+  now: Date = new Date()
+): Promise<number> {
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+  const { data: member, error: memberError } = await supabase
+    .from('family_members')
+    .select('id')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (memberError || !member) return 0;
+
+  const { data: txs, error: txError } = await supabase
+    .from('family_transactions')
+    .select('amount, type, created_at')
+    .eq('member_id', member.id)
+    .in('type', ['payment', 'extra'])
+    .gte('created_at', monthStart);
+
+  if (txError || !txs) return 0;
+
+  return txs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+}
+
+// Sync the user's family contribution edit from the family screen into
+// their active budget plan's 'Family' category allocation.
+export async function syncFamilyCategoryBudget(userId: string, amount: number): Promise<void> {
+  const plan = await fetchBudgetPlan(userId);
+  if (!plan) return;
+
+  const roundedAmount = Math.max(0, Math.round(amount * 100) / 100);
+  const spendingBudget = plan.budget.total_spending_budget;
+  const percentage = spendingBudget > 0 ? (roundedAmount / spendingBudget) * 100 : 0;
+  const roundedPct = Math.round(percentage * 100) / 100;
+
+  const existingFamilyCat = plan.categoryBudgets.find((cb) => cb.category === 'Family');
+
+  if (existingFamilyCat) {
+    const { error } = await supabase
+      .from('category_budgets')
+      .update({
+        allocated_amount: roundedAmount,
+        percentage_of_budget: roundedPct,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', existingFamilyCat.id);
+
+    if (error) {
+      console.error('Failed to sync family category budget:', error);
+      throw error;
+    }
+  } else {
+    const { error } = await supabase
+      .from('category_budgets')
+      .insert({
+        budget_id: plan.budget.id,
+        user_id: userId,
+        category: 'Family',
+        allocated_amount: roundedAmount,
+        percentage_of_budget: roundedPct,
+      });
+
+    if (error) {
+      console.error('Failed to insert family category budget:', error);
+      throw error;
+    }
+  }
+}
+
+// Sync the user's budget plan 'Family' allocation to their family member
+// contribution limit (unless they are a Dependent).
+export async function syncUserFamilyContribution(userId: string, amount: number): Promise<void> {
+  const { data: member, error } = await supabase
+    .from('family_members')
+    .select('id, role')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error || !member) return;
+
+  // Dependents cannot contribute
+  if (member.role === 'Dependent') return;
+
+  const roundedAmount = Math.max(0, Math.round(amount * 100) / 100);
+  await supabase.rpc('update_own_contribution', {
+    p_member_id: member.id,
+    p_limit: roundedAmount,
+  });
 }
