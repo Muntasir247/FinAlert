@@ -15,6 +15,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import {
   markTrxIdProcessed,
+  dismissPendingTransaction,
   removePendingTransaction,
   clearPendingTransactions,
   formatMfsTransactionDescription,
@@ -76,9 +77,8 @@ export default function BKashBatchReviewModal({
     setCategoryPickerTrxId(null);
   };
 
-  const handleRemove = async (trxId: string) => {
-    await markTrxIdProcessed(trxId);
-    removePendingTransaction(trxId);
+  const handleRemove = (trxId: string) => {
+    dismissPendingTransaction(trxId);
     setItems((prev) => prev.filter((item) => item.trxId !== trxId));
   };
 

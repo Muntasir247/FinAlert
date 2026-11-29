@@ -46,7 +46,7 @@ export const TransactionsProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setTransactions(deduped);
       setHasLoaded(true);
       // Auto-sync processed bKash TrxIDs from user's transaction history to prevent duplicate detection across reinstalls
-      syncProcessedTrxIdsFromTransactions(deduped);
+      syncProcessedTrxIdsFromTransactions(deduped, { replaceAll: true });
     } catch (e) {
       console.error('Failed to load transactions:', e);
     } finally {

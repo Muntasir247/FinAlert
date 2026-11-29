@@ -464,9 +464,14 @@ export async function syncProcessedTrxIdsFromTransactions(
     date?: string;
     amount?: number;
     type?: string;
-  }>
+  }>,
+  options?: { replaceAll?: boolean }
 ): Promise<number> {
-  await loadProcessedTrxIds();
+  if (options?.replaceAll) {
+    inMemoryProcessedTrxIds.clear();
+  } else {
+    await loadProcessedTrxIds();
+  }
   let newlyAdded = 0;
 
   for (const tx of transactions) {
@@ -510,7 +515,7 @@ export async function syncProcessedTrxIdsFromTransactions(
     }
   }
 
-  if (newlyAdded > 0) {
+  if (options?.replaceAll || newlyAdded > 0) {
     try {
       const arr = Array.from(inMemoryProcessedTrxIds).slice(-300);
       await SecureStore.setItemAsync(STORAGE_KEY_PROCESSED_TRX, JSON.stringify(arr));
@@ -677,6 +682,10 @@ export async function syncRecentSms(
   }
   lastSyncTimestamp = now;
 
+  if (isForced) {
+    clearSessionDismissedTrxIds();
+  }
+
   // Ensure tracked providers cache is loaded
   await loadTrackedProviders();
   const tracked = getCachedTrackedProviders();
@@ -684,7 +693,7 @@ export async function syncRecentSms(
 
   // If existing transactions provided, sync TrxIDs first
   if (existingTransactions && existingTransactions.length > 0) {
-    await syncProcessedTrxIdsFromTransactions(existingTransactions);
+    await syncProcessedTrxIdsFromTransactions(existingTransactions, { replaceAll: true });
   }
 
   const hasPerm = await checkSmsPermissions();
@@ -713,7 +722,8 @@ export async function syncRecentSms(
         sender: m.address,
         timestamp: m.date,
       })),
-      existingTransactions
+      existingTransactions,
+      options
     );
   } catch (err) {
     console.warn('[smsReaderService] Error syncing recent SMS:', err);
@@ -1272,12 +1282,46 @@ type BatchListenerCallback = (txs: MfsTransaction[]) => void;
 const listeners = new Set<SmsListenerCallback>();
 const batchListeners = new Set<BatchListenerCallback>();
 let pendingTransactions: MfsTransaction[] = [];
+const dismissedInSessionTrxIds = new Set<string>();
 
 /**
  * Returns a copy of currently pending unconfirmed transactions.
  */
 export function getPendingTransactions(): MfsTransaction[] {
   return [...pendingTransactions];
+}
+
+/**
+ * Dismisses a pending transaction for the current active session.
+ * It is removed from pending, but NOT marked as processed in SecureStore,
+ * so if it remains unadded it will show again on next scan / session / reopen.
+ */
+export function dismissPendingTransaction(trxId: string): void {
+  dismissedInSessionTrxIds.add(trxId);
+  removePendingTransaction(trxId);
+}
+
+/**
+ * Dismisses all pending transactions for the current active session.
+ */
+export function dismissAllPendingTransactions(): void {
+  pendingTransactions.forEach((t) => dismissedInSessionTrxIds.add(t.trxId));
+  clearPendingTransactions();
+}
+
+/**
+ * Clears the session-level dismissed set.
+ * Called when the app resumes, or user triggers a scan, or switches tabs.
+ */
+export function clearSessionDismissedTrxIds(): void {
+  dismissedInSessionTrxIds.clear();
+}
+
+/**
+ * Returns whether a TrxID was dismissed during the current session.
+ */
+export function isTrxIdDismissedInSession(trxId: string): boolean {
+  return dismissedInSessionTrxIds.has(trxId);
 }
 
 /**
@@ -1411,7 +1455,8 @@ export async function processMultipleIncomingSms(
     date?: string;
     amount?: number;
     type?: string;
-  }>
+  }>,
+  options?: { isDeepScan?: boolean; limit?: number; force?: boolean }
 ): Promise<MfsTransaction[]> {
   await loadTrackedProviders();
   const newlyDetected: MfsTransaction[] = [];
@@ -1425,6 +1470,12 @@ export async function processMultipleIncomingSms(
 
     const alreadyProcessed = await hasProcessedTrxId(parsed.trxId, existingTransactions);
     if (alreadyProcessed) continue;
+
+    // Routine background poll respects session dismissal; force/deep scan bypasses it
+    const isForced = options?.force === true || options?.isDeepScan === true;
+    if (!isForced && dismissedInSessionTrxIds.has(parsed.trxId)) {
+      continue;
+    }
 
     // Cross-check if matching date + amount + type exists in database
     if (existingTransactions && existingTransactions.length > 0) {

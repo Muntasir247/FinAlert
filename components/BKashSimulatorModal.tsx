@@ -22,6 +22,7 @@ import {
   checkSmsPermissions,
   isSmsReadingSupported,
   syncRecentSms,
+  clearSessionDismissedTrxIds,
   MFS_PROVIDER_CONFIG,
 } from '../services/smsReaderService';
 
@@ -58,7 +59,8 @@ export default function BKashSimulatorModal({ visible, onClose }: BKashSimulator
           setIsGranted(granted);
           setIsChecking(false);
           if (granted) {
-            syncRecentSms(transactions);
+            clearSessionDismissedTrxIds();
+            syncRecentSms(transactions, { force: true });
           }
         });
     }
@@ -249,7 +251,8 @@ export default function BKashSimulatorModal({ visible, onClose }: BKashSimulator
                 onPress={async () => {
                   setIsScanning(true);
                   try {
-                    const detected = await syncRecentSms(transactions, { isDeepScan: true, limit: 800 });
+                    clearSessionDismissedTrxIds();
+                    const detected = await syncRecentSms(transactions, { isDeepScan: true, limit: 800, force: true });
                     Alert.alert(
                       isBangla ? 'এসএমএস স্ক্যান সম্পন্ন' : 'SMS Scan Complete',
                       detected.length > 0

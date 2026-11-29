@@ -41,7 +41,9 @@ import {
   subscribeToPendingTransactions,
   clearPendingTransactions,
   removePendingTransaction,
-  markTrxIdProcessed,
+  dismissPendingTransaction,
+  dismissAllPendingTransactions,
+  clearSessionDismissedTrxIds,
   syncRecentSms,
   formatMfsTransactionDescription,
 } from '../../services/smsReaderService';
@@ -236,7 +238,8 @@ export default function HomeScreen() {
     // Automatically scan recent SMS whenever user returns to the app from background/sleep
     const appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'active') {
-        syncRecentSms(transactions);
+        clearSessionDismissedTrxIds();
+        syncRecentSms(transactions, { force: true });
       }
     });
 
@@ -255,7 +258,6 @@ export default function HomeScreen() {
   }, [transactions, trackedProviders]);
 
   const handleReviewBkashTx = (tx: BKashTransaction) => {
-    markTrxIdProcessed(tx.trxId);
     removePendingTransaction(tx.trxId);
     setDetectedBkashTx(null);
     setPendingBkashTxs((prev) => prev.filter((t) => t.trxId !== tx.trxId));
@@ -423,10 +425,9 @@ export default function HomeScreen() {
           onReviewBatch={() => setIsBkashBatchModalOpen(true)}
           onDismiss={() => {
             if (detectedBkashTx) {
-              markTrxIdProcessed(detectedBkashTx.trxId);
-              removePendingTransaction(detectedBkashTx.trxId);
+              dismissPendingTransaction(detectedBkashTx.trxId);
             }
-            clearPendingTransactions();
+            dismissAllPendingTransactions();
             setDetectedBkashTx(null);
             setPendingBkashTxs([]);
           }}

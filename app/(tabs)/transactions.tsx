@@ -30,7 +30,9 @@ import {
   subscribeToPendingTransactions,
   clearPendingTransactions,
   removePendingTransaction,
-  markTrxIdProcessed,
+  dismissPendingTransaction,
+  dismissAllPendingTransactions,
+  clearSessionDismissedTrxIds,
   syncRecentSms,
   formatMfsTransactionDescription,
 } from '../../services/smsReaderService';
@@ -96,7 +98,8 @@ export default function TransactionsScreen() {
 
     const appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'active') {
-        syncRecentSms(transactions);
+        clearSessionDismissedTrxIds();
+        syncRecentSms(transactions, { force: true });
       }
     });
 
@@ -107,7 +110,6 @@ export default function TransactionsScreen() {
   }, []);
 
   const handleReviewBkashTx = (tx: BKashTransaction) => {
-    markTrxIdProcessed(tx.trxId);
     removePendingTransaction(tx.trxId);
     setDetectedBkashTx(null);
     setPendingBkashTxs((prev) => prev.filter((t) => t.trxId !== tx.trxId));
@@ -272,10 +274,9 @@ export default function TransactionsScreen() {
           onReviewBatch={() => setIsBkashBatchModalOpen(true)}
           onDismiss={() => {
             if (detectedBkashTx) {
-              markTrxIdProcessed(detectedBkashTx.trxId);
-              removePendingTransaction(detectedBkashTx.trxId);
+              dismissPendingTransaction(detectedBkashTx.trxId);
             }
-            clearPendingTransactions();
+            dismissAllPendingTransactions();
             setDetectedBkashTx(null);
             setPendingBkashTxs([]);
           }}

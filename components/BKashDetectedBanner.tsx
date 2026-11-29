@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import type { BKashTransaction } from '../services/smsReaderService';
 import {
-  markTrxIdProcessed,
+  dismissPendingTransaction,
   removePendingTransaction,
   MFS_PROVIDER_CONFIG,
 } from '../services/smsReaderService';
@@ -39,19 +39,17 @@ export default function BKashDetectedBanner({
   const providerConfig = MFS_PROVIDER_CONFIG[provider] || MFS_PROVIDER_CONFIG.bkash;
   const providerName = isBangla ? providerConfig.nameBn : providerConfig.name;
 
-  const handleDismissAll = async () => {
+  const handleDismissAll = () => {
     for (const item of items) {
-      await markTrxIdProcessed(item.trxId);
-      removePendingTransaction(item.trxId);
+      dismissPendingTransaction(item.trxId);
     }
     onDismiss();
   };
 
-  const handleReview = async () => {
+  const handleReview = () => {
     if (isMultiple && onReviewBatch) {
       onReviewBatch(items);
     } else {
-      await markTrxIdProcessed(primaryTx.trxId);
       removePendingTransaction(primaryTx.trxId);
       onReview(primaryTx);
     }
